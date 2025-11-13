@@ -419,6 +419,8 @@ namespace Unverum
                     return Setup.Generic("KOFXV_Steam.exe", "KOFXV", @"C:\Program Files (x86)\Steam\steamapps\common\THE KING OF FIGHTERS XV\KOFXV_Steam.exe", "KOFXV.exe", "1498570", epic);
                 case GameFilter.DNF:
                     return Setup.Generic("DNFDuel.exe", "RED", @"C:\Program Files (x86)\Steam\steamapps\common\DNFDuel\DNFDuel.exe", steamId: "1216060");
+                case GameFilter.DS2:
+                    return Setup.Generic("APK2.exe", "APK2", @"C:\Program Files (x86)\Steam\steamapps\common\Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2\APK2.exe", steamId: "2928600");
             }
             return false;
         }
@@ -626,6 +628,9 @@ namespace Unverum
                                 break;
                             case GameFilter.IM:
                                 id = "1046480";
+                                break;
+                            case GameFilter.DS2:
+                                id = "2928600";
                                 break;
                             case GameFilter.KOFXV:
                                 if (Global.config.Configs[Global.config.CurrentGame].LauncherOptionIndex == 1)

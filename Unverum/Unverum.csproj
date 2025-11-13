@@ -15,6 +15,7 @@
     <None Remove="Assets\Icons\DBSZ.jpg" />
     <None Remove="Assets\Icons\dnf.png" />
     <None Remove="Assets\Icons\ds.png" />
+	<None Remove="Assets\Icons\ds2.png" />
     <None Remove="Assets\Icons\gbvs.png" />
     <None Remove="Assets\Icons\GBVSR.jpg" />
     <None Remove="Assets\Icons\ggs.png" />
@@ -71,6 +72,7 @@
     <Resource Include="Assets\Icons\DBSZ.jpg" />
     <Resource Include="Assets\Icons\dnf.png" />
     <Resource Include="Assets\Icons\ds.png" />
+	<Resource Include="Assets\Icons\ds2.png" />
     <Resource Include="Assets\Icons\gbvs.png" />
     <Resource Include="Assets\Icons\GBVSR.jpg" />
     <Resource Include="Assets\Icons\ggs.png" />

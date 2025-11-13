@@ -27,7 +27,8 @@ namespace Unverum
         IM,
         SMTV,
         KOFXV,
-        DNF
+        DNF,
+        DS2
     }
     public enum FeedFilter
     {
