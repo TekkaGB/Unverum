@@ -52,15 +52,23 @@ namespace Unverum
                 var LogicModsFolder = $"{Path.GetDirectoryName(path)}{Global.s}LogicMods";
                 var Win64Folder = $"{Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(path)))}{Global.s}Binaries{Global.s}Win64";
                 var ue4ssModsFolder = $"{Win64Folder}{Global.s}Mods";
-                List<string> ue4ssFiles = new() { "opengl32.dll", "patternsleuth_bind.dll", "ue4ss.dll", "UE4SS-settings.ini", "dwmapi.dll" };
-                foreach (var ue4ssFile in ue4ssFiles) 
+                // Remove only the files Unverum itself put in Binaries (see BinariesManifest).
+                // A manual UE4SS install (Binaries/Win64/ue4ss/UE4SS.dll + its loader) is left alone.
+                var removedFromManifest = RemoveManifestFiles(path);
+                // Legacy cleanup for installs made before the manifest existed: only when Unverum's
+                // own flat UE4SS layout (Win64/ue4ss.dll as a file) is present.
+                if (!removedFromManifest && File.Exists($"{Win64Folder}{Global.s}ue4ss.dll"))
                 {
-                    var file = $"{Win64Folder}{Global.s}{ue4ssFile}";
-                    if (File.Exists(file))
-                        File.Delete(file);
+                    List<string> ue4ssFiles = new() { "opengl32.dll", "patternsleuth_bind.dll", "ue4ss.dll", "UE4SS-settings.ini", "dwmapi.dll" };
+                    foreach (var ue4ssFile in ue4ssFiles)
+                    {
+                        var file = $"{Win64Folder}{Global.s}{ue4ssFile}";
+                        if (File.Exists(file))
+                            File.Delete(file);
+                    }
+                    if (Directory.Exists(ue4ssModsFolder))
+                        Directory.Delete(ue4ssModsFolder, true);
                 }
-                if (Directory.Exists(ue4ssModsFolder))
-                    Directory.Delete(ue4ssModsFolder, true);
                 if (Directory.Exists(LogicModsFolder))
                     Directory.Delete(LogicModsFolder, true);
                 Global.logger.WriteLine("Restored folders", LoggerType.Info);
@@ -71,6 +79,57 @@ namespace Unverum
                 return false;
             }
             return true;
+        }
+        // Every file Unverum copies into the game's Binaries folder is listed here, one absolute
+        // path per line, so the next Restart removes exactly those and nothing the user installed.
+        private static string BinariesManifest(string path) =>
+            $"{Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(path)))}{Global.s}Binaries{Global.s}UnverumInstalledFiles.txt";
+        private static readonly List<string> installedFiles = new();
+        private static void TrackInstalled(string file)
+        {
+            if (!installedFiles.Contains(file, StringComparer.OrdinalIgnoreCase))
+                installedFiles.Add(file);
+        }
+        private static void WriteManifest(string path)
+        {
+            var manifest = BinariesManifest(path);
+            if (installedFiles.Count == 0)
+            {
+                if (File.Exists(manifest))
+                    File.Delete(manifest);
+                return;
+            }
+            File.WriteAllLines(manifest, installedFiles);
+        }
+        private static bool RemoveManifestFiles(string path)
+        {
+            var manifest = BinariesManifest(path);
+            if (!File.Exists(manifest))
+                return false;
+            var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in File.ReadAllLines(manifest))
+            {
+                if (String.IsNullOrWhiteSpace(file))
+                    continue;
+                if (File.Exists(file))
+                    File.Delete(file);
+                var dir = Path.GetDirectoryName(file);
+                while (!String.IsNullOrEmpty(dir) && dirs.Add(dir))
+                    dir = Path.GetDirectoryName(dir);
+            }
+            // Remove folders left empty, deepest first
+            foreach (var dir in dirs.OrderByDescending(d => d.Length))
+                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                    Directory.Delete(dir);
+            File.Delete(manifest);
+            return true;
+        }
+        // Folders inside a mod that are copied as is into <Project>/Binaries/<name>.
+        private static readonly string[] binariesFolders = { "Win64", "WinGDK" };
+        private static bool InBinariesFolder(string modPath, string dir)
+        {
+            var rel = Path.GetRelativePath(modPath, dir).Split(Path.DirectorySeparatorChar);
+            return rel.Any(part => binariesFolders.Contains(part, StringComparer.OrdinalIgnoreCase));
         }
         private static void RestoreDirectory(string path)
         {
@@ -270,6 +329,32 @@ namespace Unverum
             var ue4ss = false;
             var DBColorZ = false;
             var SZModLib = false;
+            installedFiles.Clear();
+            var BinariesFolder = Path.GetDirectoryName(Win64Folder);
+            // Copy Binaries passthrough folders first (e.g. a mod shipping its own UE4SS + loader)
+            foreach (var mod in mods)
+            {
+                var modPath = $@"{Global.assemblyLocation}{Global.s}Mods{Global.s}{Global.config.CurrentGame}{Global.s}{mod.name}";
+                foreach (var binDir in Directory.GetDirectories(modPath, "*", SearchOption.AllDirectories)
+                    .Where(d => binariesFolders.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)
+                        && !InBinariesFolder(modPath, Path.GetDirectoryName(d))))
+                {
+                    var target = $"{BinariesFolder}{Global.s}{Path.GetFileName(binDir)}";
+                    foreach (var file in Directory.GetFiles(binDir, "*", SearchOption.AllDirectories))
+                    {
+                        var newPath = $"{target}{Global.s}{Path.GetRelativePath(binDir, file)}";
+                        Directory.CreateDirectory(Path.GetDirectoryName(newPath));
+                        File.Copy(file, newPath, true);
+                        TrackInstalled(newPath);
+                    }
+                    Global.logger.WriteLine($"Copied {Path.GetFileName(binDir)} files from {mod.name} to {target}", LoggerType.Info);
+                }
+            }
+            // A modern UE4SS (Win64/ue4ss/UE4SS.dll) is already there: put UE4SS mods in its Mods
+            // folder and do not install the bundled flat UE4SS, which would start a second copy.
+            var modernUe4ss = File.Exists($"{Win64Folder}{Global.s}ue4ss{Global.s}UE4SS.dll");
+            if (modernUe4ss)
+                ue4ssModsFolder = $"{Win64Folder}{Global.s}ue4ss{Global.s}Mods";
             foreach (var mod in mods)
             {
                 var priorityName = String.Empty;
@@ -308,7 +393,8 @@ namespace Unverum
                     }
                 }
                 // Copy over UE4SS Mods
-                foreach (var ue4ssModDirectory in Directory.GetDirectories(modPath, "*ue4ss", SearchOption.AllDirectories))
+                foreach (var ue4ssModDirectory in Directory.GetDirectories(modPath, "*ue4ss", SearchOption.AllDirectories)
+                    .Where(d => !InBinariesFolder(modPath, d)))
                     foreach (var ue4ssMod in Directory.GetFiles(ue4ssModDirectory, "*", SearchOption.AllDirectories))
                     {
                         // Don't copy over the mods.txt file if they have their own
@@ -317,6 +403,7 @@ namespace Unverum
                         var newPath = ue4ssMod.Replace(ue4ssModDirectory, ue4ssModsFolder);
                         Directory.CreateDirectory(Path.GetDirectoryName(newPath));
                         File.Copy(ue4ssMod, newPath, true);
+                        TrackInstalled(newPath);
                         Global.logger.WriteLine($"Copying over {ue4ssMod} to {newPath}", LoggerType.Info);
                         ue4ss = true;
                     }
@@ -452,10 +539,26 @@ namespace Unverum
                         prmFilePaths += $@"""{prm}"" ";
             }
             // Check if UE4SS is installed if UE4SS mod is used
-            if (ue4ss)
+            if (ue4ss && modernUe4ss)
+            {
+                // Modern UE4SS loads a mod when its folder has enabled.txt
+                foreach (var directory in Directory.GetDirectories(ue4ssModsFolder, "*", SearchOption.TopDirectoryOnly))
+                {
+                    var enabled = $"{directory}{Global.s}enabled.txt";
+                    if (!File.Exists(enabled) && installedFiles.Any(f => f.StartsWith(directory + Global.s, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        File.WriteAllText(enabled, "");
+                        TrackInstalled(enabled);
+                    }
+                }
+            }
+            else if (ue4ss)
             {
                 // Copy over UE4SS install files
-                FileSystem.CopyDirectory($"{Global.assemblyLocation}{Global.s}Dependencies{Global.s}ue4ss", Win64Folder);
+                var bundled = $"{Global.assemblyLocation}{Global.s}Dependencies{Global.s}ue4ss";
+                foreach (var file in Directory.GetFiles(bundled, "*", SearchOption.AllDirectories))
+                    TrackInstalled($"{Win64Folder}{Global.s}{Path.GetRelativePath(bundled, file)}");
+                FileSystem.CopyDirectory(bundled, Win64Folder, true);
                 // Edit mods.txt to enable added folders
                 var modsFile = $"{Win64Folder}{Global.s}Mods{Global.s}mods.txt";
                 var lines = File.ReadAllLines(modsFile).ToList();
@@ -590,6 +693,7 @@ namespace Unverum
                 Directory.Delete($"{Global.assemblyLocation}{Global.s}Dependencies{Global.s}u4pak{Global.s}JUMP_FORCE", true);
                 Global.logger.WriteLine($"Slots added!", LoggerType.Info);
             }
+            WriteManifest(path);
             Global.logger.WriteLine("Finished building!", LoggerType.Info);
         }
     }
